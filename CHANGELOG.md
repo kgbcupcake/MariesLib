@@ -5,6 +5,8 @@
 ## Table of Contents
 
 - [Unreleased](#unreleased)
+- [MariesLib 0.1.2-beta.2 — 2026-11-24](#marieslib-012-beta2--2026-11-24)
+- [MariesLib 0.1.2-beta.1 — 2026-10-27](#marieslib-012-beta1--2026-10-27)
 - [MariesLib 0.1.2-beta — 2026-09-17](#marieslib-012-beta--2026-09-17)
 - [MariesLib 0.1.1-beta.5 — 2026-07-26](#marieslib-011-beta5--2026-07-26)
 - [MariesLib 0.1.1-beta.4 — 2026-07-24](#marieslib-011-beta4--2026-07-24)
@@ -15,7 +17,7 @@
 - [MariesLib 0.1.0-beta.4 — 2026-06-16](#marieslib-010-beta4--2026-06-16)
 - [MariesLib 0.1.0-beta.3 — 2026-06-15](#marieslib-010-beta3--2026-06-15)
 - [MariesLib 0.1.0-beta.2 — 2026-06-13](#marieslib-010-beta2--2026-06-13)
-- [MariesLib 2.0.0 — 2026-06-11](#marieslib-200--2026-06-11)
+- [MariesLib 2.0.0        — 2026-06-11](#marieslib-200--2026-06-11)
 - [MariesLib 0.1.0-beta.2 — 2026-06-10](#marieslib-010-beta2--2026-06-10)
 - [MariesLib 0.1.0-beta.1 — 2026-06-10](#marieslib-010-beta1--2026-06-10)
 
@@ -23,10 +25,37 @@
 
 ### Added
 
+- New `marie-diagnostics` module (merged into the MariesLib jar like the others): Phase 1 of the crash diagnosis and reporting framework. Mods register a `DiagnosticProfile` (mod id, owned package prefixes, report retention, `DiagnosticProvider`s) through `DiagnosticsAPI.register` during mod loading, and submit failures at any time with `DiagnosticsAPI.reportFailure(modId, throwable | description, details)` (component, subsystem, `FailureCategory`, `Severity`, bounded context). Reports are schema-v1 JSON written atomically to `config/<modid>/crash-reports/incident-<time>-<id>.json`, with sections for incident, correlation, environment (Minecraft/NeoForge/FML/Java versions, loaded mods), session (session id, mod-list hash), failure (exception, cause chain, context, and stack-frame attribution: each matched frame listed once with the exception it came from, and `isMariesLib` true only for frames attributed to MariesLib itself, never a consuming mod), runtime (registered profiles and provider output), reserved `analysis` fields left empty, and a `diagnosticStatus` listing captured, failed and unavailable sections. Each section and each provider is isolated (providers run off-thread with a 250 ms limit and output caps), repeated failures are capped at 3 copies (description-only failures are matched by their report site, not their text) and 50 incidents per session, reports raised from inside diagnostics work are dropped, and each mod keeps its newest 20 reports by default (only files matching the framework's own `incident-<time>-<id>.json` naming are counted or deleted; reports from the current session are ordered by creation, always rank newer than earlier sessions' files, and a crash companion written this session is never pruned). Each provider has at most one run in flight: while an earlier run has not returned it is marked `skipped`, so a stalled provider holds one thread and cannot starve the others. Text cut in the middle of a surrogate pair is written with U+FFFD instead of failing the whole report. See `docs/diagnostics.md`.
+- Companion reports for Minecraft crashes: a new `CrashReportMixin` (MariesLib's first mixin) on `CrashReport#saveToFile` hands every genuine `ReportType.CRASH` save to marie-core's new `CrashReportHooks`/`CrashReportListener` seam, which marie-diagnostics plugs into. Minecraft's report gains a `MariesLib Incident: <id> (config/<path>)` System Details line, and the companion report records Minecraft's crash file name, so each points at the other. The report is filed under the first registered mod whose code is in the stack (deepest cause first), or `marieslib` when none is. For mod-loading crashes, whose own exception has no stack, the causes of NeoForge's loading errors (`ModLoader.getLoadingErrors()`) are attributed too and recorded under `failure.relatedFailures`. If such a crash is saved before any mod constructor has run, `CrashReportHooks` creates the listener itself so the companion is still written; dependency-resolution failures, where FML loads no mods at all, cannot be covered. Minecraft's report is always saved first and listener failures are only logged. Chunk-IO and network-protocol reports are not captured yet.
+- Dev-only (non-production) `/marieslib diagnostics devtest report|crash` commands and a `marieslib_devtest` profile for checking the pipeline in a dev client or server.
+
+### Changed
+
+- marie-core's dev runs (`runClient`, `runServer`, `runData`) now load every module's compiled output as part of the `marieslib` mod, matching the merged release jar. Previously they loaded marie-core alone, so the other modules' entry points (config, diagnostics, client UI) never ran in those launches.
+- `ModScanCache`'s private temp-file-then-move JSON write moved to a shared `MarieFiles.writeAtomically`, now also used by diagnostics reports. No behavior change.
+
+---
+
+## [MariesLib 0.1.2-beta.2] — 2026-11-24
+
+### Added
+
 - Datapack diagnostics (`/<modid> diagnostics`) now include entries that pass the schema check but fail to load: `MarieDataLoader#warnMalformed` records an ERROR `DatapackDiagnostic` (field `file`) besides logging, and takes the real file path, which also fixes the logged path missing its directory (e.g. `source_classifications/`). A `tag` source classification whose tag has no items is recorded as a WARN instead of an error. New public `MarieDataLoader#checkItemExists(itemId, path, field)` records a WARN for an item id that isn't registered while its mod is loaded (likely a typo), and only debug-logs ids from mods that aren't installed. Food overrides and `item` source classifications now run it.
 - Sixth runtime resolver slot, `RuntimeCascadeStage.SYNTHETIC_RECIPE` (stage array index 5, appended after `HARD_FALLBACK` so existing five-slot arrays keep their indices). `RuntimeResolver` runs it only when the recipe slot returned nothing with failure reason `NO_RECIPE_FOUND`, and uses its result as the recipe supplement (merged with the keyword primary the same way). The `RECIPE_LOOKUP` trace step marks it with `synthetic: true`, and `SYNTHETIC_RECIPE` results feed namespace peers like `RECIPE_INHERITANCE`. Added for Nourished's name-based classifier for foods with no recipe.
 - `RecipeInheritanceResolver#getRecipes(ResourceLocation)`: one ingredient list per recipe for an output, ordered by recipe id, with repeats inside a recipe kept. `getIngredients` pools every recipe for the same output into one list, so a food with furnace, smoker and campfire recipes listed its raw ingredient three times, and anything summing those ingredients counted it three times. `getIngredients` is unchanged, so existing classification results don't move.
 - `OptionLayout`'s scroll thumb (shown whenever a tab's rows overflow the room it's given) can now be grabbed and dragged directly, not just nudged by the mouse wheel — useful on a long list like the item editor's Browse Items page, where scrolling all the way through by wheel alone was tedious. The hit area is the whole gutter width, not just the thumb's drawn 3px, so it's not an unreasonably thin target to grab.
+
+### Changed
+
+- Removed the item editor's multi-recipe "slideshow" (added in "Add multi-recipe slideshow and Create-machine compat to Item Editor"): `ItemEditorPreviewColumn` no longer rotates the ingredient grid/3D station box through every known way to craft the targeted item, or shows the "N/M" indicator — it's back to always showing the single highest-priority recipe (`RecipeStationType`'s own declared order), same as before that change. `RecipeDisplayLookup#findAll` is untouched (still returns every known recipe, sorted by priority); only the column stopped cycling through the rest of the list.
+- Also removed that same commit's `RecipeStationType` entries for Create's Mixer/Press/Millstone/Deployer: those outranked `CRAFTING_TABLE` and always `prefersFlatIcon`, so any item with both a Create processing recipe and a plain crafting-table one (the common case for `createfood`'s plated items) permanently lost its 3D station render the moment the slideshow above stopped cycling to the crafting-table recipe for its turn. An item editor target now matches the same stations it did before Create support existed — a `createfood` item falls back to its crafting-table recipe and gets its 3D box back.
+
+---
+
+## [MariesLib 0.1.2-beta.1] — 2026-10-27
+
+### Added
+
 - `ItemEditorWindow#init` loaded a saved position/size straight off disk with no sanity check — a bad drag/resize interaction (e.g. the resize handle ending up far off-screen below/right while a page briefly reported an oversized preferred height) could save an x/y thousands of pixels outside the visible screen, after which the window rendered — and kept re-saving itself — there forever on every future launch, indistinguishable from the editor failing to open at all (the keybind "does nothing" because it did open, just somewhere invisible). New `clampOnScreen` pulls a loaded position back so the window's full extent fits on screen whenever it can, or at minimum anchors its top-left (where the title bar lives, the one thing a player can always grab to drag it back) to a reachable corner.
 - New `ItemEditorPage#attachRetargetHandler(BiConsumer<ItemStack, ItemEditorScreenProvider>)` hook, called right after a page is built (`ItemEditorPanel#selectScreen`): hands the page a callback that retargets the editor to a different item the same way dragging one in from JEI/EMI would, and optionally also opens a specific page for it instead of always landing on the built-in Values view — without needing a reference to the host panel. For a page that lists other items (e.g. Nourished's new "Edited Items" page) and wants clicking one to jump straight to the actual settings page its override lives on, not just the item.
 - New `ItemEditorPage#acceptDraggedItem(ItemStack)` hook (default `false`): a File-menu page can now claim an item dropped onto the editor for itself — e.g. to append it to a multi-item selection list — instead of `ItemEditorPanel#retarget` always running its normal single-item behavior (swap the targeted item, reset back to the built-in Values view, discard whichever mod screen was active). Added for Nourished's new Bulk Edit page, which drags several items in one at a time and needs the editor to stay put on that page, accumulating a list, rather than retargeting on every drop.
@@ -94,15 +123,8 @@
 - `SourceApplicationPipeline#process` checked `SourceClassificationRegistry.getOverride(sourceKey)` — the generic, mod-agnostic item editor's own Values-tab override — directly and unconditionally: when present, its values won outright for the actual nutrition/value delta applied on eating/using a source, with no way for a consuming mod's own exclusion concept (e.g. a player-authored "exclude this item" toggle built on top of MariesLib) to have any say over it, even though that exclusion correctly suppressed the mod's own resolver-driven tooltip/HUD display for the same item. A leftover test override saved through the native item editor for any item — on any mod's instance of the editor, since the override itself isn't mod-scoped — would silently keep granting that item's values on eating no matter what any mod's exclusion list said. New `MarieContext.Builder#sourceExclusionFilter`/`MarieContext#isSourceExcludedByAnyMod` (mirroring `sourceItemFilter`/`isSourceItemAllowed`'s existing OR-across-every-mod pattern, default "excludes nothing" for a mod with no exclusion concept of its own) is now checked before the override is allowed to win: if any attached mod considers the item excluded, the override is set aside and the pipeline falls through to its normal per-mod resolver merge instead, which already correctly yields zero/empty for whichever mod's exclusion applies. Nourished's `NourishedContextBuilder` wires this to the same `NutrientClassificationLookup#isExcluded` check its own `resolveNutrientBars` already used (now a shared method instead of duplicated inline), so the Options page's exclusion toggle is finally consulted everywhere its tooltip already was.
 - `HubPanel`, `HubEntry`, `HubSidebarEntry`, `HubGroupEntry` and `HubChildEntry` are now `@ApiStatus.Experimental` instead of `@Internal`, since the new edit host is meant to live in hub tabs; their existing signatures are unchanged. `HubPanel`'s sidebar, collapsed strip, header and group child list moved into package-private helpers (`HubSidebar`, `HubCollapsedStrip`, `HubHeader`, `HubChildList`) with no behavior change.
 - `StandardPanelBuilder`'s Background/Border groups and Glow/Pulse tabs moved into `@Internal` `StandardPanelSections`, and `DraggableResizable`'s snap/clamp math into package-private `SnapMath` — no behavior change, keeps each file under 500 lines.
-- Removed the item editor's multi-recipe "slideshow" (added in "Add multi-recipe slideshow and Create-machine compat to Item Editor"): `ItemEditorPreviewColumn` no longer rotates the ingredient grid/3D station box through every known way to craft the targeted item, or shows the "N/M" indicator — it's back to always showing the single highest-priority recipe (`RecipeStationType`'s own declared order), same as before that change. `RecipeDisplayLookup#findAll` is untouched (still returns every known recipe, sorted by priority); only the column stopped cycling through the rest of the list.
-- Also removed that same commit's `RecipeStationType` entries for Create's Mixer/Press/Millstone/Deployer: those outranked `CRAFTING_TABLE` and always `prefersFlatIcon`, so any item with both a Create processing recipe and a plain crafting-table one (the common case for `createfood`'s plated items) permanently lost its 3D station render the moment the slideshow above stopped cycling to the crafting-table recipe for its turn. An item editor target now matches the same stations it did before Create support existed — a `createfood` item falls back to its crafting-table recipe and gets its 3D box back.
 
 ---
-
-## [MariesLib 0.1.2-beta.1] — 2026-10-10
-
-### Place-Holder
-
 
 ## [MariesLib 0.1.2-beta] — 2026-09-17
 
