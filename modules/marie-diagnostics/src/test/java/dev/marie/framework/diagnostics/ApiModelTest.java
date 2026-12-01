@@ -69,6 +69,27 @@ class ApiModelTest {
     }
 
     @Test
+    void replacingAnEntryNearTheLimitOnlyCountsTheDifference() {
+        DiagnosticSection s = new DiagnosticSection();
+        for (int i = 0; i < 8; i++) {
+            s.entry("key" + i, "x".repeat(1000));
+        }
+        assertFalse(s.truncated());
+        s.entry("key1", "y".repeat(1000));
+        assertEquals("y".repeat(1000), s.entries().get("key1"));
+        s.entry("key0", "short");
+        assertEquals("short", s.entries().get("key0"));
+        assertFalse(s.truncated());
+    }
+
+    @Test
+    void earlyCrashListenerNameMatchesARealClass() {
+        String resource = "/" + dev.marie.framework.diagnostics.CrashReportHooks.FALLBACK_LISTENER.replace('.', '/') + ".class";
+        assertNotNull(ApiModelTest.class.getResource(resource),
+                "marie-core loads this class by name when a crash is saved before mod construction");
+    }
+
+    @Test
     void submissionDefaultsAndContextCap() {
         FailureSubmission.Builder b = FailureSubmission.builder();
         FailureSubmission plain = b.build();

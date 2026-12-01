@@ -102,7 +102,9 @@ exists yet: the write happens later on a background thread, and a write that fai
 These limits stop a failure that repeats every tick from filling the disk:
 
 - After **3** reports of the same failure (same mod, component, exception type and first stack
-  frame) in one session, later copies are only counted and logged, not written.
+  frame) in one session, later copies are only counted and logged, not written. A description-only
+  failure is matched by the line of code that reported it, not by its text, so a message with
+  changing values still counts as one failure.
 - At most **50** reported failures are written per session across all mods.
 - Minecraft crashes are never limited.
 
@@ -145,6 +147,9 @@ watchdog crash). So a provider must:
 
 A provider that throws or times out only loses its own section. The error is recorded in the
 report's `diagnosticStatus.failed`, and every other provider still runs.
+
+One report runs at most **16** providers: the reporting mod's first, then the mods whose code was
+in the stack, then MariesLib's. Any beyond that are marked `skipped`.
 
 ---
 

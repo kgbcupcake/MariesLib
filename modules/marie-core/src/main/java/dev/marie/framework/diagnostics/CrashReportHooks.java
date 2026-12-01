@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class CrashReportHooks {
 
     /** Used when a crash is saved before any mod constructor has registered a listener. */
-    private static final String FALLBACK_LISTENER = "dev.marie.framework.diagnostics.runtime.CrashListener";
+    public static final String FALLBACK_LISTENER = "dev.marie.framework.diagnostics.runtime.CrashListener";
     private static final AtomicBoolean FALLBACK_TRIED = new AtomicBoolean();
 
     @Nullable

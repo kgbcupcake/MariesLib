@@ -131,6 +131,20 @@ class DiagnosticsServiceTest {
     }
 
     @Test
+    void changingDescriptionsFromOneSiteCountAsOneFailure() throws IOException {
+        DiagnosticsService s = service();
+        int accepted = 0;
+        for (int i = 0; i < 20; i++) {
+            if (s.submit("nourished", null, "value out of range: " + i, details("Validator")).isPresent()) {
+                accepted++;
+            }
+        }
+        s.shutdown(5000);
+        assertEquals(DiagnosticsService.MAX_DUPLICATES, accepted);
+        assertEquals(DiagnosticsService.MAX_DUPLICATES, reports("nourished").size());
+    }
+
+    @Test
     void descriptionOnlyFailureRecordsReportSite() throws IOException {
         DiagnosticsService s = service();
         assertTrue(s.submit("thinair", null, "oxygen value out of range", details("Breath")).isPresent());

@@ -91,7 +91,7 @@ public final class DiagnosticsService {
                     ? StackAttribution.attribute(failure, known)
                     : StackAttribution.attributeSite(site, known);
 
-            String key = reporter + "|" + details.component() + "|" + dedupeTail(failure, description);
+            String key = reporter + "|" + details.component() + "|" + dedupeTail(failure, site);
             SubmissionLimiter.Admission admission = limiter.admit(key);
             if (!admission.allowed()) {
                 logSuppressed(reporter, details.component(), admission);
@@ -220,9 +220,9 @@ public final class DiagnosticsService {
         return Arrays.copyOfRange(all, start, all.length);
     }
 
-    private static String dedupeTail(@Nullable Throwable failure, @Nullable String description) {
+    private static String dedupeTail(@Nullable Throwable failure, @Nullable StackTraceElement[] site) {
         if (failure == null) {
-            return "description:" + description;
+            return "site@" + (site != null && site.length > 0 ? site[0] : "?");
         }
         StackTraceElement[] trace = failure.getStackTrace();
         return failure.getClass().getName() + "@" + (trace.length > 0 ? trace[0] : "?");

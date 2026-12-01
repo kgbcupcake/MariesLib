@@ -30,16 +30,14 @@ public final class DiagnosticSection {
             truncated = true;
             return this;
         }
-        int cost = k.length() + v.length();
-        if (totalChars + cost > MAX_TOTAL_CHARS) {
+        String previous = entries.get(k);
+        int change = previous == null ? k.length() + v.length() : v.length() - previous.length();
+        if (totalChars + change > MAX_TOTAL_CHARS) {
             truncated = true;
             return this;
         }
-        String previous = entries.put(k, v);
-        if (previous != null) {
-            totalChars -= k.length() + previous.length();
-        }
-        totalChars += cost;
+        entries.put(k, v);
+        totalChars += change;
         return this;
     }
 
