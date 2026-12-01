@@ -40,7 +40,9 @@ public final class ReportRetention {
         if (reports.size() <= keep) {
             return 0;
         }
-        reports.sort(Comparator.comparing(p -> p.getFileName().toString()));
+        reports.sort(Comparator.comparing(ReportRetention::timePart)
+                .thenComparing(ReportRetention::modified)
+                .thenComparing(p -> p.getFileName().toString()));
         int deleted = 0;
         for (int i = 0; i < reports.size() - keep; i++) {
             try {
@@ -51,6 +53,21 @@ public final class ReportRetention {
             }
         }
         return deleted;
+    }
+
+    private static String timePart(Path p) {
+        String name = p.getFileName().toString();
+        int start = IncidentIds.FILE_PREFIX.length();
+        int end = start + IncidentIds.FILE_TIME_LENGTH;
+        return name.length() >= end ? name.substring(start, end) : name;
+    }
+
+    private static FileTime modified(Path p) {
+        try {
+            return Files.getLastModifiedTime(p);
+        } catch (IOException e) {
+            return FileTime.fromMillis(0);
+        }
     }
 
     private static boolean isOlderThan(Path p, long cutoffMillis) {

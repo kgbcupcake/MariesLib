@@ -6,6 +6,12 @@ base {
     archivesName = mod_id
 }
 
+// The other modules have no mod metadata or runs of their own; the dev runs below load their
+// compiled output as part of this mod, the same way the root shadowJar merges them for release.
+def moduleProjectPaths = [':marie-resources', ':marie-commands', ':marie-ui', ':marie-editor',
+                          ':marie-config', ':marie-diagnostics']
+moduleProjectPaths.each { evaluationDependsOn(it) }
+
 neoForge {
     version = project.neo_version
 
@@ -37,6 +43,7 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet sourceSets.main
+            moduleProjectPaths.each { sourceSet project(it).sourceSets.main }
         }
     }
 

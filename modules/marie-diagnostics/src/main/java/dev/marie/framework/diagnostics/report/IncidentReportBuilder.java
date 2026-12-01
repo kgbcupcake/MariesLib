@@ -10,6 +10,7 @@ import dev.marie.framework.diagnostics.api.DiagnosticProvider;
 import dev.marie.framework.diagnostics.api.ProviderContext;
 import dev.marie.framework.diagnostics.capture.ContextCapture;
 import dev.marie.framework.diagnostics.capture.ProviderRunner;
+import dev.marie.framework.diagnostics.capture.RelatedFailure;
 import dev.marie.framework.diagnostics.capture.ThrowableCapture;
 import dev.marie.framework.diagnostics.registry.ModIds;
 
@@ -118,6 +119,19 @@ public final class IncidentReportBuilder {
             if (req.reportSite() != null) {
                 o.add("reportSite", ThrowableCapture.frames(req.reportSite(), ThrowableCapture.MAX_CAUSE_FRAMES));
             }
+        }
+        if (!req.relatedFailures().isEmpty()) {
+            JsonArray related = new JsonArray();
+            for (RelatedFailure r : req.relatedFailures()) {
+                if (related.size() >= ThrowableCapture.MAX_CAUSES) {
+                    o.addProperty("relatedFailuresTruncated", true);
+                    break;
+                }
+                JsonObject f = ThrowableCapture.describe(r.cause());
+                f.addProperty("mod", r.modId());
+                related.add(f);
+            }
+            o.add("relatedFailures", related);
         }
         o.add("relevantFrames", req.attribution().relevantFrames());
         JsonArray implicated = new JsonArray();

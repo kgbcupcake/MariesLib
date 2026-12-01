@@ -8,6 +8,7 @@ import dev.marie.framework.diagnostics.api.FailureCategory;
 import dev.marie.framework.diagnostics.api.FailureSubmission;
 import dev.marie.framework.diagnostics.capture.ContextCapture;
 import dev.marie.framework.diagnostics.capture.ProviderRunner;
+import dev.marie.framework.diagnostics.capture.RelatedFailure;
 import dev.marie.framework.diagnostics.report.ReportStore;
 import dev.marie.framework.diagnostics.service.CrashTicket;
 import dev.marie.framework.diagnostics.service.DiagnosticsGuard;
@@ -205,6 +206,25 @@ class DiagnosticsServiceTest {
         assertEquals("FATAL", r.getAsJsonObject("incident").get("severity").getAsString());
         assertEquals("crash-2026-11-24_15.30.12-server.txt",
                 r.getAsJsonObject("correlation").get("minecraftCrashReport").getAsString());
+        s.shutdown(1000);
+    }
+
+    @Test
+    void stacklessLoadingCrashIsAttributedThroughItsLoadingFailures() throws IOException {
+        DiagnosticsService s = service();
+        RuntimeException wrapper = new RuntimeException("Mod loading has failed");
+        wrapper.setStackTrace(new StackTraceElement[0]);
+        RuntimeException cause = TestProfiles.thrownIn("dev.marie.nourished.Setup", "net.neoforged.fml.ModContainer");
+        CrashTicket ticket = s.prepareCrash(wrapper, List.of(new RelatedFailure("nourished", cause)));
+        assertEquals("nourished", ticket.storageMod());
+        s.completeCrash(ticket, "crash-fml.txt", "CRASH");
+
+        JsonObject failure = JsonParser.parseString(Files.readString(root.resolve(ticket.displayPath())))
+                .getAsJsonObject().getAsJsonObject("failure");
+        assertEquals("nourished", failure.getAsJsonArray("implicatedMods").get(0).getAsString());
+        JsonObject related = failure.getAsJsonArray("relatedFailures").get(0).getAsJsonObject();
+        assertEquals("nourished", related.get("mod").getAsString());
+        assertEquals(2, related.getAsJsonArray("stackTrace").size());
         s.shutdown(1000);
     }
 

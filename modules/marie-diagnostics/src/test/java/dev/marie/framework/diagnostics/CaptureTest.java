@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -110,6 +111,43 @@ class CaptureTest {
         assertEquals("ok", sections.getAsJsonObject("m:after").get("status").getAsString());
         assertEquals(2, out.failures().size());
         assertTrue(guardSeen.get(), "providers run with the recursion guard active");
+        runner.shutdown();
+    }
+
+    @Test
+    void stalledProviderIsSkippedUntilItReturnsAndNeverBlocksOthers() throws Exception {
+        ProviderRunner runner = new ProviderRunner(100);
+        CountDownLatch release = new CountDownLatch(1);
+        List<ProviderRunner.Target> targets = List.of(
+                new ProviderRunner.Target("m", "stuck", (c, s) -> {
+                    while (release.getCount() > 0) {
+                        try {
+                            release.await();
+                        } catch (InterruptedException ignored) {
+                        }
+                    }
+                }),
+                new ProviderRunner.Target("m", "healthy", (c, s) -> s.entry("ran", true)));
+
+        JsonObject first = runner.run(targets, CTX).sections();
+        assertEquals("timed_out", first.getAsJsonObject("m:stuck").get("status").getAsString());
+        assertEquals("ok", first.getAsJsonObject("m:healthy").get("status").getAsString());
+        for (int i = 0; i < ProviderRunner.MAX_THREADS + 2; i++) {
+            JsonObject later = runner.run(targets, CTX).sections();
+            assertEquals("skipped", later.getAsJsonObject("m:stuck").get("status").getAsString());
+            assertEquals("ok", later.getAsJsonObject("m:healthy").get("status").getAsString());
+        }
+
+        release.countDown();
+        JsonObject recovered = null;
+        for (int i = 0; i < 50; i++) {
+            recovered = runner.run(targets, CTX).sections();
+            if ("ok".equals(recovered.getAsJsonObject("m:stuck").get("status").getAsString())) {
+                break;
+            }
+            Thread.sleep(20);
+        }
+        assertEquals("ok", recovered.getAsJsonObject("m:stuck").get("status").getAsString());
         runner.shutdown();
     }
 

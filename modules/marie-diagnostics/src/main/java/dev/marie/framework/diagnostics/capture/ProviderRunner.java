@@ -10,19 +10,22 @@ import dev.marie.framework.diagnostics.service.DiagnosticsGuard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @ApiStatus.Internal
 public final class ProviderRunner {
 
     public static final int MAX_PROVIDERS_PER_INCIDENT = 16;
+    public static final int MAX_THREADS = 8;
 
     public record Target(String modId, String providerId, DiagnosticProvider provider) {
         public String key() {
@@ -34,16 +37,16 @@ public final class ProviderRunner {
 
     private final long timeoutMs;
     private final ThreadPoolExecutor pool;
+    private final Map<String, AtomicBoolean> stalled = new ConcurrentHashMap<>();
 
     public ProviderRunner(long timeoutMs) {
         this.timeoutMs = timeoutMs;
         AtomicInteger count = new AtomicInteger();
-        this.pool = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), r -> {
+        this.pool = new ThreadPoolExecutor(0, MAX_THREADS, 30, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
             Thread t = new Thread(r, "marieslib-diagnostics-provider-" + count.incrementAndGet());
             t.setDaemon(true);
             return t;
         });
-        this.pool.allowCoreThreadTimeOut(true);
     }
 
     public Outcome run(List<Target> targets, ProviderContext context) {
@@ -63,7 +66,16 @@ public final class ProviderRunner {
     }
 
     private JsonObject runOne(Target target, ProviderContext context, List<String> failures) {
+        AtomicBoolean earlier = stalled.get(target.key());
+        if (earlier != null) {
+            if (!earlier.get()) {
+                failures.add(target.key() + ": skipped (an earlier run is still stalled)");
+                return status("skipped", 0, "an earlier run of this provider timed out and has not returned");
+            }
+            stalled.remove(target.key(), earlier);
+        }
         DiagnosticSection section = new DiagnosticSection();
+        AtomicBoolean finished = new AtomicBoolean();
         long start = System.nanoTime();
         Future<?> future;
         try {
@@ -72,6 +84,8 @@ public final class ProviderRunner {
                     target.provider().contribute(context, section);
                 } catch (Exception e) {
                     throw new ProviderFailure(e);
+                } finally {
+                    finished.set(true);
                 }
             }));
         } catch (RejectedExecutionException e) {
@@ -82,6 +96,9 @@ public final class ProviderRunner {
             future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
+            if (!finished.get()) {
+                stalled.put(target.key(), finished);
+            }
             failures.add(target.key() + ": timed out after " + timeoutMs + " ms");
             return status("timed_out", elapsed(start), "no result within " + timeoutMs + " ms");
         } catch (InterruptedException e) {

@@ -35,12 +35,24 @@ public final class StackAttribution {
     public record Trace(String exception, StackTraceElement[] frames) {}
 
     public static Result attribute(Throwable t, Collection<DiagnosticProfile> profiles) {
+        return attribute(traces(t), profiles);
+    }
+
+    public static Result attributeAll(List<Throwable> failures, Collection<DiagnosticProfile> profiles) {
+        List<Trace> traces = new ArrayList<>();
+        for (Throwable t : failures) {
+            traces.addAll(traces(t));
+        }
+        return attribute(traces, profiles);
+    }
+
+    private static List<Trace> traces(Throwable t) {
         List<Trace> traces = new ArrayList<>();
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable c = t; c != null && seen.add(c) && traces.size() <= ThrowableCapture.MAX_CAUSES; c = c.getCause()) {
             traces.add(0, new Trace(c.getClass().getName(), c.getStackTrace()));
         }
-        return attribute(traces, profiles);
+        return traces;
     }
 
     public static Result attributeSite(StackTraceElement[] site, Collection<DiagnosticProfile> profiles) {

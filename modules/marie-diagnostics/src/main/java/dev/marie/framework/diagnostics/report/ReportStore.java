@@ -42,13 +42,33 @@ public final class ReportStore {
             throw new IllegalArgumentException("ReportStore: bad report file name " + fileName);
         }
         Path dir = folder(modId);
-        MarieFiles.writeAtomically(dir.resolve(fileName), w -> GSON.toJson(report, w));
+        String json = wellFormed(GSON.toJson(report));
+        MarieFiles.writeAtomically(dir.resolve(fileName), w -> w.write(json));
         try {
             ReportRetention.prune(dir, retention);
             return null;
         } catch (IOException | RuntimeException e) {
             return "retention cleanup failed in " + dir + ": " + e;
         }
+    }
+
+    static String wellFormed(String s) {
+        StringBuilder out = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isSurrogate(c)) {
+                continue;
+            }
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                i++;
+                continue;
+            }
+            if (out == null) {
+                out = new StringBuilder(s);
+            }
+            out.setCharAt(i, '\uFFFD');
+        }
+        return out == null ? s : out.toString();
     }
 
     public Path root() {

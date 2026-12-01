@@ -79,6 +79,34 @@ class StorageTest {
     }
 
     @Test
+    void retentionBreaksSameSecondTiesByWriteOrder() throws IOException {
+        Path dir = Files.createDirectories(root.resolve("ties"));
+        Path older = Files.writeString(dir.resolve("incident-20261124-120000-zzz.json"), "{}");
+        Path newer = Files.writeString(dir.resolve("incident-20261124-120000-aaa.json"), "{}");
+        long now = System.currentTimeMillis();
+        Files.setLastModifiedTime(older, FileTime.fromMillis(now - 500));
+        Files.setLastModifiedTime(newer, FileTime.fromMillis(now));
+
+        assertEquals(1, ReportRetention.prune(dir, 1));
+        assertTrue(Files.exists(newer));
+        assertFalse(Files.exists(older));
+    }
+
+    @Test
+    void textCutInsideAnEmojiStillWrites() throws IOException {
+        ReportStore store = new ReportStore(root);
+        JsonObject report = new JsonObject();
+        report.addProperty("cut", "half \uD83D");
+        report.addProperty("whole", "ok \uD83D\uDE00");
+        String name = IncidentIds.fileName(Instant.now(), "emoji1");
+        assertNull(store.write("nourished", name, report, 20));
+
+        String text = Files.readString(root.resolve("nourished").resolve("crash-reports").resolve(name));
+        assertTrue(text.contains("half \uFFFD"));
+        assertTrue(text.contains("ok \uD83D\uDE00"));
+    }
+
+    @Test
     void fileNamesSortByTime() {
         String earlier = IncidentIds.fileName(Instant.parse("2026-01-01T00:00:00Z"), "zzz");
         String later = IncidentIds.fileName(Instant.parse("2026-01-01T00:00:01Z"), "aaa");

@@ -93,7 +93,9 @@ All the details are optional:
 | `context(key, value)` | Facts that help explain the failure: the item, recipe or file being processed. Up to 32 entries. |
 | `runProviders(false)` | Skips providers for this report. Useful for frequent, cheap failures. |
 
-`reportFailure` returns `Optional<String>`: the incident id, or empty if the report was not written.
+`reportFailure` returns `Optional<String>`: the incident id if the report was accepted and queued for
+writing, or empty if it was dropped (a limit below, or a full queue). The id does not confirm the file
+exists yet: the write happens later on a background thread, and a write that fails there is only logged.
 
 ### Limits
 
@@ -134,7 +136,8 @@ watchdog crash). So a provider must:
 - **Be thread-safe.** It runs on a MariesLib thread, not the game thread. Read volatile or immutable
   data, and don't take locks the game thread might be holding.
 - **Be fast.** Each provider gets **250 ms**. After that its section is marked `timed_out` and the
-  report is written without it.
+  report is written without it. A provider that still hasn't returned is marked `skipped` in later
+  reports until it does.
 - **Stay small.** At most 64 entries, 1024 characters per value, and 8 KB in total. Anything beyond
   that is dropped and the section is marked `truncated`.
 - **Leave out personal data.** No player names, UUIDs, IP addresses or chat.
@@ -196,7 +199,7 @@ Each report is JSON, `schemaVersion: 1`:
 | `correlation` | `minecraftCrashReport` file name and `reportType` (crashes only) |
 | `environment` | Minecraft, NeoForge, FML and Java versions, OS name/arch, side, MariesLib version, every loaded mod with its version |
 | `session` | `sessionId` and `modlistHash`: the same launch id LogWatch and LeakWatch use |
-| `failure` | `exceptionType`, `message`, `stackTrace`, `causes`, `relevantFrames`, `implicatedMods`, `context` (or `reportSite` for description-only failures) |
+| `failure` | `exceptionType`, `message`, `stackTrace`, `causes`, `relevantFrames`, `implicatedMods`, `context` (or `reportSite` for description-only failures). Crashes during mod loading also get `relatedFailures`: each NeoForge loading error's exception and the `mod` it was raised for |
 | `runtime` | `integratedMods` (every registered profile) and `providers` (each provider's `status`, `durationMs`, `entries`) |
 | `analysis` | Reserved for later phases: classification, root cause, suggested fixes. Always empty for now, never guessed. |
 | `diagnosticStatus` | `captured`, `failed`, `unavailable` and `limitations`: what worked and what didn't while building this report |

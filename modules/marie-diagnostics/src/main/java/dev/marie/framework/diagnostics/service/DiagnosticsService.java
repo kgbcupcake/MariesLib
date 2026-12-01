@@ -9,6 +9,7 @@ import dev.marie.framework.diagnostics.api.IncidentKind;
 import dev.marie.framework.diagnostics.api.Severity;
 import dev.marie.framework.diagnostics.capture.ContextCapture;
 import dev.marie.framework.diagnostics.capture.ProviderRunner;
+import dev.marie.framework.diagnostics.capture.RelatedFailure;
 import dev.marie.framework.diagnostics.capture.StackAttribution;
 import dev.marie.framework.diagnostics.registry.ModIds;
 import dev.marie.framework.diagnostics.report.IncidentIds;
@@ -101,7 +102,7 @@ public final class DiagnosticsService {
             Instant now = Instant.now();
             IncidentRequest request = new IncidentRequest(id, now, IncidentKind.REPORTED_FAILURE, reporter, reporter,
                     details.component(), details.subsystem(), details.category(), details.severity(),
-                    failure, failure == null ? clip(String.valueOf(description)) : null, site, attribution,
+                    failure, List.of(), failure == null ? clip(String.valueOf(description)) : null, site, attribution,
                     details.context(), details.contextTruncated(), details.runProviders(),
                     null, null, admission.occurrence(), List.copyOf(limitations));
             try {
@@ -119,13 +120,21 @@ public final class DiagnosticsService {
 
     @Nullable
     public CrashTicket prepareCrash(@Nullable Throwable failure) {
+        return prepareCrash(failure, List.of());
+    }
+
+    @Nullable
+    public CrashTicket prepareCrash(@Nullable Throwable failure, List<RelatedFailure> related) {
         if (DiagnosticsGuard.isActive()) {
             return null;
         }
         List<DiagnosticProfile> known = profiles.get();
-        StackAttribution.Result attribution = failure != null
-                ? StackAttribution.attribute(failure, known)
-                : new StackAttribution.Result(List.of(), new com.google.gson.JsonArray());
+        List<Throwable> all = new ArrayList<>();
+        if (failure != null) {
+            all.add(failure);
+        }
+        related.forEach(r -> all.add(r.cause()));
+        StackAttribution.Result attribution = StackAttribution.attributeAll(all, known);
         String primary = attribution.primary();
         String storage = primary != null && ModIds.isValid(primary) ? primary : ModIds.MARIESLIB;
         String id = IncidentIds.newId();
@@ -136,13 +145,14 @@ public final class DiagnosticsService {
             limitations.add("Minecraft's crash report carried no exception.");
         }
         return new CrashTicket(id, now, storage, fileName, store.displayPath(storage, fileName),
-                failure, attribution, List.copyOf(limitations));
+                failure, List.copyOf(related), attribution, List.copyOf(limitations));
     }
 
     public void completeCrash(CrashTicket ticket, String crashFileName, String reportType) {
         IncidentRequest request = new IncidentRequest(ticket.id(), ticket.timestamp(), IncidentKind.MINECRAFT_CRASH,
                 ModIds.MARIESLIB, ticket.storageMod(), "minecraft crash report", null,
-                FailureCategory.CRASH, Severity.FATAL, ticket.failure(), null, null, ticket.attribution(),
+                FailureCategory.CRASH, Severity.FATAL, ticket.failure(), ticket.related(), null, null,
+                ticket.attribution(),
                 Map.of(), false, true, crashFileName, reportType, 1, ticket.limitations());
         DiagnosticsGuard.run(() -> write(request, ticket.fileName()));
     }
