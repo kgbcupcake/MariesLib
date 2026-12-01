@@ -93,6 +93,24 @@ class StorageTest {
     }
 
     @Test
+    void reportJustWrittenSurvivesEvenWhenItLooksOldest() throws IOException {
+        ReportStore store = new ReportStore(root);
+        Path dir = Files.createDirectories(store.folder("rollback"));
+        long future = System.currentTimeMillis() + 3_600_000;
+        for (int i = 0; i < 3; i++) {
+            Path p = Files.writeString(dir.resolve("incident-20261124-13000" + i + "-old.json"), "{}");
+            Files.setLastModifiedTime(p, FileTime.fromMillis(future + i));
+        }
+        String name = "incident-20261124-120000-new.json";
+        assertNull(store.write("rollback", name, new JsonObject(), 3));
+
+        assertTrue(Files.exists(dir.resolve(name)), "the report Minecraft's crash file points at is kept");
+        try (Stream<Path> files = Files.list(dir)) {
+            assertEquals(3, files.count());
+        }
+    }
+
+    @Test
     void textCutInsideAnEmojiStillWrites() throws IOException {
         ReportStore store = new ReportStore(root);
         JsonObject report = new JsonObject();

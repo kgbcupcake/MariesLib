@@ -43,9 +43,10 @@ public final class ReportStore {
         }
         Path dir = folder(modId);
         String json = wellFormed(GSON.toJson(report));
-        MarieFiles.writeAtomically(dir.resolve(fileName), w -> w.write(json));
+        Path file = dir.resolve(fileName);
+        MarieFiles.writeAtomically(file, w -> w.write(json));
         try {
-            ReportRetention.prune(dir, retention);
+            ReportRetention.prune(dir, retention, file);
             return null;
         } catch (IOException | RuntimeException e) {
             return "retention cleanup failed in " + dir + ": " + e;

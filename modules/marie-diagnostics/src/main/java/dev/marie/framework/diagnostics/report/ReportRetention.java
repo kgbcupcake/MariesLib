@@ -2,6 +2,7 @@ package dev.marie.framework.diagnostics.report;
 
 import dev.marie.framework.api.ApiStatus;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -19,6 +20,10 @@ public final class ReportRetention {
     private ReportRetention() {}
 
     public static int prune(Path dir, int keep) throws IOException {
+        return prune(dir, keep, null);
+    }
+
+    public static int prune(Path dir, int keep, @Nullable Path justWritten) throws IOException {
         if (!Files.isDirectory(dir)) {
             return 0;
         }
@@ -40,11 +45,14 @@ public final class ReportRetention {
         if (reports.size() <= keep) {
             return 0;
         }
-        reports.sort(Comparator.comparing(ReportRetention::timePart)
-                .thenComparing(ReportRetention::modified)
+        reports.sort(Comparator.comparing(ReportRetention::modified)
                 .thenComparing(p -> p.getFileName().toString()));
+        int excess = reports.size() - keep;
+        if (justWritten != null) {
+            reports.removeIf(p -> p.getFileName().equals(justWritten.getFileName()));
+        }
         int deleted = 0;
-        for (int i = 0; i < reports.size() - keep; i++) {
+        for (int i = 0; i < Math.min(excess, reports.size()); i++) {
             try {
                 if (Files.deleteIfExists(reports.get(i))) {
                     deleted++;
@@ -53,13 +61,6 @@ public final class ReportRetention {
             }
         }
         return deleted;
-    }
-
-    private static String timePart(Path p) {
-        String name = p.getFileName().toString();
-        int start = IncidentIds.FILE_PREFIX.length();
-        int end = start + IncidentIds.FILE_TIME_LENGTH;
-        return name.length() >= end ? name.substring(start, end) : name;
     }
 
     private static FileTime modified(Path p) {

@@ -12,7 +12,6 @@ public final class IncidentIds {
 
     public static final String FILE_PREFIX = "incident-";
     public static final String FILE_SUFFIX = ".json";
-    public static final int FILE_TIME_LENGTH = "yyyyMMdd-HHmmss".length();
 
     private static final DateTimeFormatter FILE_TIME =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault());

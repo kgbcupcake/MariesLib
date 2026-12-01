@@ -18,7 +18,6 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @ApiStatus.Internal
@@ -37,7 +36,11 @@ public final class ProviderRunner {
 
     private final long timeoutMs;
     private final ThreadPoolExecutor pool;
-    private final Map<String, AtomicBoolean> stalled = new ConcurrentHashMap<>();
+    private static final int PENDING = 0;
+    private static final int RUNNING = 1;
+    private static final int DONE = 2;
+
+    private final Map<String, AtomicInteger> stalled = new ConcurrentHashMap<>();
 
     public ProviderRunner(long timeoutMs) {
         this.timeoutMs = timeoutMs;
@@ -66,26 +69,29 @@ public final class ProviderRunner {
     }
 
     private JsonObject runOne(Target target, ProviderContext context, List<String> failures) {
-        AtomicBoolean earlier = stalled.get(target.key());
+        AtomicInteger earlier = stalled.get(target.key());
         if (earlier != null) {
-            if (!earlier.get()) {
+            if (earlier.get() == RUNNING) {
                 failures.add(target.key() + ": skipped (an earlier run is still stalled)");
                 return status("skipped", 0, "an earlier run of this provider timed out and has not returned");
             }
             stalled.remove(target.key(), earlier);
         }
         DiagnosticSection section = new DiagnosticSection();
-        AtomicBoolean finished = new AtomicBoolean();
+        AtomicInteger state = new AtomicInteger(PENDING);
         long start = System.nanoTime();
         Future<?> future;
         try {
             future = pool.submit(() -> DiagnosticsGuard.run(() -> {
+                if (!state.compareAndSet(PENDING, RUNNING)) {
+                    return;
+                }
                 try {
                     target.provider().contribute(context, section);
                 } catch (Exception e) {
                     throw new ProviderFailure(e);
                 } finally {
-                    finished.set(true);
+                    state.set(DONE);
                 }
             }));
         } catch (RejectedExecutionException e) {
@@ -96,8 +102,8 @@ public final class ProviderRunner {
             future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
-            if (!finished.get()) {
-                stalled.put(target.key(), finished);
+            if (!state.compareAndSet(PENDING, DONE) && state.get() == RUNNING) {
+                stalled.put(target.key(), state);
             }
             failures.add(target.key() + ": timed out after " + timeoutMs + " ms");
             return status("timed_out", elapsed(start), "no result within " + timeoutMs + " ms");

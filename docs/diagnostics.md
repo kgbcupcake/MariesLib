@@ -170,6 +170,9 @@ logged and Minecraft's report is saved exactly as normal.
 - Chunk save/load errors and network protocol errors. Minecraft writes these with different report
   types.
 - Failures that never reach a crash report and aren't sent through `reportFailure`.
+- Startup failures where NeoForge refuses to load any mods (a missing or incompatible dependency, or
+  a duplicate mod). MariesLib itself isn't loaded then, so only Minecraft's report is written. Other
+  mod-loading crashes are covered, including ones that happen before any mod has been constructed.
 - A game that is force-killed.
 - During a crash while mods are still loading (`crash-…-fml.txt`), information is best-effort, and
   the report says so in `diagnosticStatus.limitations`.
