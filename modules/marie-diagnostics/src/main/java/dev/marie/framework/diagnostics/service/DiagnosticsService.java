@@ -105,6 +105,7 @@ public final class DiagnosticsService {
                     failure, List.of(), failure == null ? clip(String.valueOf(description)) : null, site, attribution,
                     details.context(), details.contextTruncated(), details.runProviders(),
                     null, null, admission.occurrence(), List.copyOf(limitations));
+            store.reserve(IncidentIds.fileName(now, id), false);
             try {
                 writer.execute(() -> DiagnosticsGuard.run(() -> write(request)));
             } catch (RejectedExecutionException e) {
@@ -140,6 +141,7 @@ public final class DiagnosticsService {
         String id = IncidentIds.newId();
         Instant now = Instant.now();
         String fileName = IncidentIds.fileName(now, id);
+        store.reserve(fileName, true);
         List<String> limitations = new ArrayList<>(baseLimitations());
         if (failure == null) {
             limitations.add("Minecraft's crash report carried no exception.");

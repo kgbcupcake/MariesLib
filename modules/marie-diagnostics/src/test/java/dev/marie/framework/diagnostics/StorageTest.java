@@ -27,7 +27,7 @@ class StorageTest {
         ReportStore store = new ReportStore(root);
         JsonObject report = new JsonObject();
         report.addProperty("schemaVersion", 1);
-        String name = IncidentIds.fileName(Instant.now(), "abc123");
+        String name = IncidentIds.fileName(Instant.now(), "0123456789ab");
         assertNull(store.write("nourished", name, report, 20));
 
         Path file = root.resolve("nourished").resolve("crash-reports").resolve(name);
@@ -52,62 +52,95 @@ class StorageTest {
         Files.writeString(blocker, "a file where the folder should be");
         ReportStore store = new ReportStore(root);
         assertThrows(IOException.class, () -> store.write("mymod",
-                IncidentIds.fileName(Instant.now(), "id"), new JsonObject(), 5));
+                IncidentIds.fileName(Instant.now(), "0123456789ab"), new JsonObject(), 5));
+    }
+
+    private static String name(int second, int id) {
+        return String.format("incident-20261124-1200%02d-%012x.json", second, id);
+    }
+
+    private static Path old(Path dir, String name, long ageMillis) throws IOException {
+        Path p = Files.writeString(dir.resolve(name), "{}");
+        Files.setLastModifiedTime(p, FileTime.fromMillis(System.currentTimeMillis() - ageMillis));
+        return p;
     }
 
     @Test
-    void retentionKeepsNewestReportsOnly() throws IOException {
+    void retentionKeepsNewestReportsAndLeavesOtherFilesAlone() throws IOException {
         Path dir = Files.createDirectories(root.resolve("m"));
         for (int i = 1; i <= 25; i++) {
-            Files.writeString(dir.resolve(String.format("incident-20261124-1200%02d-x.json", i)), "{ broken");
+            old(dir, name(i, i), (30 - i) * 1000L);
         }
         Files.writeString(dir.resolve("notes.txt"), "user file");
-        Path staleTmp = Files.writeString(dir.resolve("incident-old.json123.tmp"), "partial");
-        Files.setLastModifiedTime(staleTmp, FileTime.fromMillis(System.currentTimeMillis() - 120_000));
-        Path freshTmp = Files.writeString(dir.resolve("incident-new.json456.tmp"), "in progress");
+        Path userJson = old(dir, "incident-summary.json", 500_000);
+        Path userTmp = old(dir, "incident-draft.tmp", 500_000);
+        Path staleTmp = old(dir, name(1, 1) + "123.tmp", 120_000);
+        Path freshTmp = Files.writeString(dir.resolve(name(2, 2) + "456.tmp"), "in progress");
 
         assertEquals(5, ReportRetention.prune(dir, 20));
-        try (Stream<Path> files = Files.list(dir)) {
-            List<String> names = files.map(p -> p.getFileName().toString()).sorted().toList();
-            assertTrue(names.contains("notes.txt"));
-            assertTrue(names.contains("incident-20261124-120025-x.json"));
-            assertFalse(names.contains("incident-20261124-120005-x.json"));
-            assertTrue(names.contains("incident-20261124-120006-x.json"));
-            assertFalse(names.contains(staleTmp.getFileName().toString()));
-            assertTrue(names.contains(freshTmp.getFileName().toString()));
-        }
+        assertFalse(Files.exists(dir.resolve(name(5, 5))));
+        assertTrue(Files.exists(dir.resolve(name(6, 6))));
+        assertTrue(Files.exists(dir.resolve(name(25, 25))));
+        assertTrue(Files.exists(dir.resolve("notes.txt")));
+        assertTrue(Files.exists(userJson), "a file that only shares the prefix is not ours to delete");
+        assertTrue(Files.exists(userTmp));
+        assertFalse(Files.exists(staleTmp));
+        assertTrue(Files.exists(freshTmp));
     }
 
     @Test
-    void retentionBreaksSameSecondTiesByWriteOrder() throws IOException {
-        Path dir = Files.createDirectories(root.resolve("ties"));
-        Path older = Files.writeString(dir.resolve("incident-20261124-120000-zzz.json"), "{}");
-        Path newer = Files.writeString(dir.resolve("incident-20261124-120000-aaa.json"), "{}");
-        long now = System.currentTimeMillis();
-        Files.setLastModifiedTime(older, FileTime.fromMillis(now - 500));
-        Files.setLastModifiedTime(newer, FileTime.fromMillis(now));
-
-        assertEquals(1, ReportRetention.prune(dir, 1));
-        assertTrue(Files.exists(newer));
-        assertFalse(Files.exists(older));
+    void sameSecondReportsAreOrderedByCreationNotByRandomId() throws IOException {
+        ReportStore store = new ReportStore(root);
+        String first = name(0, 0xfff);
+        String second = name(0, 0xaaa);
+        store.write("ties", first, new JsonObject(), 1);
+        store.write("ties", second, new JsonObject(), 1);
+        assertFalse(Files.exists(store.folder("ties").resolve(first)));
+        assertTrue(Files.exists(store.folder("ties").resolve(second)));
     }
 
     @Test
-    void reportJustWrittenSurvivesEvenWhenItLooksOldest() throws IOException {
+    void newReportOutranksEarlierSessionsEvenIfTheClockWentBack() throws IOException {
         ReportStore store = new ReportStore(root);
         Path dir = Files.createDirectories(store.folder("rollback"));
-        long future = System.currentTimeMillis() + 3_600_000;
         for (int i = 0; i < 3; i++) {
-            Path p = Files.writeString(dir.resolve("incident-20261124-13000" + i + "-old.json"), "{}");
-            Files.setLastModifiedTime(p, FileTime.fromMillis(future + i));
+            old(dir, name(30 + i, i), -3_600_000L - i);
         }
-        String name = "incident-20261124-120000-new.json";
-        assertNull(store.write("rollback", name, new JsonObject(), 3));
+        String fresh = name(0, 0xabc);
+        assertNull(store.write("rollback", fresh, new JsonObject(), 3));
 
-        assertTrue(Files.exists(dir.resolve(name)), "the report Minecraft's crash file points at is kept");
+        assertTrue(Files.exists(dir.resolve(fresh)));
         try (Stream<Path> files = Files.list(dir)) {
             assertEquals(3, files.count());
         }
+    }
+
+    @Test
+    void crashCompanionSurvivesAnOlderFailureWrittenAfterIt() throws IOException {
+        ReportStore store = new ReportStore(root);
+        String failure = name(0, 1);
+        String crash = name(1, 2);
+        store.reserve(failure, false);
+        store.reserve(crash, true);
+        store.write("one", crash, new JsonObject(), 1);
+        store.write("one", failure, new JsonObject(), 1);
+
+        assertTrue(Files.exists(store.folder("one").resolve(crash)), "Minecraft's report points at this file");
+        assertFalse(Files.exists(store.folder("one").resolve(failure)));
+    }
+
+    @Test
+    void crashCompanionSurvivesANewerFailureWrittenBeforeIt() throws IOException {
+        ReportStore store = new ReportStore(root);
+        String crash = name(0, 1);
+        String failure = name(1, 2);
+        store.reserve(crash, true);
+        store.reserve(failure, false);
+        store.write("one", failure, new JsonObject(), 1);
+        store.write("one", crash, new JsonObject(), 1);
+
+        assertTrue(Files.exists(store.folder("one").resolve(crash)));
+        assertTrue(Files.exists(store.folder("one").resolve(failure)), "nothing newer is deleted to make room");
     }
 
     @Test
@@ -116,7 +149,7 @@ class StorageTest {
         JsonObject report = new JsonObject();
         report.addProperty("cut", "half \uD83D");
         report.addProperty("whole", "ok \uD83D\uDE00");
-        String name = IncidentIds.fileName(Instant.now(), "emoji1");
+        String name = IncidentIds.fileName(Instant.now(), "0123456789ab");
         assertNull(store.write("nourished", name, report, 20));
 
         String text = Files.readString(root.resolve("nourished").resolve("crash-reports").resolve(name));

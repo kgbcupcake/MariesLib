@@ -132,7 +132,7 @@ class CaptureTest {
         JsonObject first = runner.run(targets, CTX).sections();
         assertEquals("timed_out", first.getAsJsonObject("m:stuck").get("status").getAsString());
         assertEquals("ok", first.getAsJsonObject("m:healthy").get("status").getAsString());
-        for (int i = 0; i < ProviderRunner.MAX_THREADS + 2; i++) {
+        for (int i = 0; i < 10; i++) {
             JsonObject later = runner.run(targets, CTX).sections();
             assertEquals("skipped", later.getAsJsonObject("m:stuck").get("status").getAsString());
             assertEquals("ok", later.getAsJsonObject("m:healthy").get("status").getAsString());
@@ -148,6 +148,31 @@ class CaptureTest {
             Thread.sleep(20);
         }
         assertEquals("ok", recovered.getAsJsonObject("m:stuck").get("status").getAsString());
+        runner.shutdown();
+    }
+
+    @Test
+    void manyStalledProvidersNeverStarveHealthyOnes() {
+        ProviderRunner runner = new ProviderRunner(30);
+        CountDownLatch release = new CountDownLatch(1);
+        List<ProviderRunner.Target> targets = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            targets.add(new ProviderRunner.Target("m", "stuck" + i, (c, s) -> {
+                while (release.getCount() > 0) {
+                    try {
+                        release.await();
+                    } catch (InterruptedException ignored) {
+                    }
+                }
+            }));
+        }
+        targets.add(new ProviderRunner.Target("m", "healthy", (c, s) -> s.entry("ran", true)));
+
+        for (int round = 0; round < 3; round++) {
+            JsonObject sections = runner.run(targets, CTX).sections();
+            assertEquals("ok", sections.getAsJsonObject("m:healthy").get("status").getAsString());
+        }
+        release.countDown();
         runner.shutdown();
     }
 

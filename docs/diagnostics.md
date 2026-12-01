@@ -138,7 +138,8 @@ watchdog crash). So a provider must:
 - **Be fast.** Each provider gets **250 ms**. After that its section is marked `timed_out` and the
   report is written without it. A provider that still hasn't returned is marked `skipped` in later
   reports until it does.
-- **Stay small.** At most 64 entries, 1024 characters per value, and 8 KB in total. Anything beyond
+- **Stay small.** At most 64 entries, 1024 characters per value, and 8192 characters in total
+  (keys plus values; characters, not bytes). Anything beyond
   that is dropped and the section is marked `truncated`.
 - **Leave out personal data.** No player names, UUIDs, IP addresses or chat.
 

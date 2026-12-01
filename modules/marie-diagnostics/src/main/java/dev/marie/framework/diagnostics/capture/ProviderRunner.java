@@ -24,7 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class ProviderRunner {
 
     public static final int MAX_PROVIDERS_PER_INCIDENT = 16;
-    public static final int MAX_THREADS = 8;
 
     public record Target(String modId, String providerId, DiagnosticProvider provider) {
         public String key() {
@@ -40,12 +39,12 @@ public final class ProviderRunner {
     private static final int RUNNING = 1;
     private static final int DONE = 2;
 
-    private final Map<String, AtomicInteger> stalled = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> inFlight = new ConcurrentHashMap<>();
 
     public ProviderRunner(long timeoutMs) {
         this.timeoutMs = timeoutMs;
         AtomicInteger count = new AtomicInteger();
-        this.pool = new ThreadPoolExecutor(0, MAX_THREADS, 30, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
+        this.pool = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS, new SynchronousQueue<>(), r -> {
             Thread t = new Thread(r, "marieslib-diagnostics-provider-" + count.incrementAndGet());
             t.setDaemon(true);
             return t;
@@ -69,16 +68,13 @@ public final class ProviderRunner {
     }
 
     private JsonObject runOne(Target target, ProviderContext context, List<String> failures) {
-        AtomicInteger earlier = stalled.get(target.key());
-        if (earlier != null) {
-            if (earlier.get() == RUNNING) {
-                failures.add(target.key() + ": skipped (an earlier run is still stalled)");
-                return status("skipped", 0, "an earlier run of this provider timed out and has not returned");
-            }
-            stalled.remove(target.key(), earlier);
+        String key = target.key();
+        AtomicInteger state = new AtomicInteger(PENDING);
+        if (inFlight.putIfAbsent(key, state) != null) {
+            failures.add(key + ": skipped (an earlier run has not returned)");
+            return status("skipped", 0, "an earlier run of this provider has not returned");
         }
         DiagnosticSection section = new DiagnosticSection();
-        AtomicInteger state = new AtomicInteger(PENDING);
         long start = System.nanoTime();
         Future<?> future;
         try {
@@ -92,9 +88,11 @@ public final class ProviderRunner {
                     throw new ProviderFailure(e);
                 } finally {
                     state.set(DONE);
+                    inFlight.remove(key, state);
                 }
             }));
         } catch (RejectedExecutionException e) {
+            inFlight.remove(key, state);
             failures.add(target.key() + ": rejected (provider threads busy)");
             return status("rejected", 0, "provider threads busy");
         }
@@ -102,8 +100,8 @@ public final class ProviderRunner {
             future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
-            if (!state.compareAndSet(PENDING, DONE) && state.get() == RUNNING) {
-                stalled.put(target.key(), state);
+            if (state.compareAndSet(PENDING, DONE)) {
+                inFlight.remove(key, state);
             }
             failures.add(target.key() + ": timed out after " + timeoutMs + " ms");
             return status("timed_out", elapsed(start), "no result within " + timeoutMs + " ms");

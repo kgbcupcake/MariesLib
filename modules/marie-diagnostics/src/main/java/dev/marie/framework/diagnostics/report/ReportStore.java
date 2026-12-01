@@ -9,6 +9,10 @@ import dev.marie.framework.util.MarieFiles;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @ApiStatus.Internal
 public final class ReportStore {
@@ -19,9 +23,31 @@ public final class ReportStore {
             .serializeNulls().create();
 
     private final Path root;
+    private final AtomicLong sequence = new AtomicLong();
+    private final Map<String, Long> order = new ConcurrentHashMap<>();
+    private final Set<String> pinned = ConcurrentHashMap.newKeySet();
+    private final ReportRetention.Session session = new ReportRetention.Session() {
+        @Override
+        public Long order(String fileName) {
+            return order.get(fileName);
+        }
+
+        @Override
+        public boolean pinned(String fileName) {
+            return pinned.contains(fileName);
+        }
+    };
 
     public ReportStore(Path root) {
         this.root = root.toAbsolutePath().normalize();
+    }
+
+    /** Records a report's place in this session's creation order; pinned reports are never pruned. */
+    public void reserve(String fileName, boolean pin) {
+        order.computeIfAbsent(fileName, k -> sequence.incrementAndGet());
+        if (pin) {
+            pinned.add(fileName);
+        }
     }
 
     public Path folder(String modId) {
@@ -38,15 +64,15 @@ public final class ReportStore {
     }
 
     public String write(String modId, String fileName, JsonObject report, int retention) throws IOException {
-        if (!fileName.startsWith(IncidentIds.FILE_PREFIX) || fileName.contains("/") || fileName.contains("\\")) {
+        if (!IncidentIds.isReportFile(fileName)) {
             throw new IllegalArgumentException("ReportStore: bad report file name " + fileName);
         }
         Path dir = folder(modId);
         String json = wellFormed(GSON.toJson(report));
-        Path file = dir.resolve(fileName);
-        MarieFiles.writeAtomically(file, w -> w.write(json));
+        reserve(fileName, false);
+        MarieFiles.writeAtomically(dir.resolve(fileName), w -> w.write(json));
         try {
-            ReportRetention.prune(dir, retention, file);
+            ReportRetention.prune(dir, retention, session);
             return null;
         } catch (IOException | RuntimeException e) {
             return "retention cleanup failed in " + dir + ": " + e;
