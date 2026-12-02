@@ -5,6 +5,7 @@
 ## Table of Contents
 
 - [Unreleased](#unreleased)
+- [MariesLib 0.1.2-beta.3 — 2026-12-02](#marieslib-012-beta3--2026-12-02)
 - [MariesLib 0.1.2-beta.2 — 2026-11-24](#marieslib-012-beta2--2026-11-24)
 - [MariesLib 0.1.2-beta.1 — 2026-10-27](#marieslib-012-beta1--2026-10-27)
 - [MariesLib 0.1.2-beta — 2026-09-17](#marieslib-012-beta--2026-09-17)
@@ -22,6 +23,10 @@
 - [MariesLib 0.1.0-beta.1 — 2026-06-10](#marieslib-010-beta1--2026-06-10)
 
 ## [Unreleased]
+
+---
+
+## [MariesLib 0.1.2-beta.3] — 2026-12-02
 
 ### Added
 
